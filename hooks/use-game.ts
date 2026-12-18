@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Guest, type Snapshot, validateAnswers } from "@/lib/game";
 import { apiFetch, DEMO_MODE } from "@/lib/client-api";
+import { AUTOSAVE_DELAY_MS, mergeDraft, sameAnswers } from "@/lib/draft";
 import { PRESENCE_INTERVAL_MS } from "@/lib/presence";
 
 export function useGame(trackPresence = true) {
@@ -16,19 +17,41 @@ export function useGame(trackPresence = true) {
   const draftRef = useRef<string[]>(Array(9).fill(""));
   const dirty = useRef(false);
   const saving = useRef(false);
+  const composing = useRef(false);
+  const autosave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const offset = useRef(0);
   const alive = useRef(true);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveRef = useRef<() => Promise<void>>(async () => {});
+
+  const scheduleSave = useCallback((delay = AUTOSAVE_DELAY_MS) => {
+    if (autosave.current) clearTimeout(autosave.current);
+    autosave.current = setTimeout(() => { void saveRef.current(); }, delay);
+  }, []);
+  const setComposing = useCallback((value: boolean) => {
+    composing.current = value;
+    if (autosave.current) clearTimeout(autosave.current);
+    if (!value && dirty.current) scheduleSave();
+  }, [scheduleSave]);
 
   const cache = useCallback((p: Guest, answers: string[]) => {
     try { localStorage.setItem(`networking-bingo-draft-${p.id}`, JSON.stringify({ answers, version: p.version })); } catch {}
   }, []);
   const accept = useCallback((p: Guest, reset = false) => {
     if (guest.current?.id === p.id && guest.current.version > p.version) return;
-    const first = guest.current?.id !== p.id;
+    const previous = guest.current;
+    const first = previous?.id !== p.id;
     const changed = guest.current?.version !== p.version;
+    const reopened = Boolean(previous?.finishedAt) && !p.finishedAt;
     guest.current = p;
+    if (!first && previous && changed && dirty.current && !reset && !p.finishedAt) {
+      const merged = mergeDraft(previous.answers, draftRef.current, p.answers);
+      draftRef.current = merged; setDraft(merged);
+      dirty.current = !sameAnswers(merged, p.answers);
+      cache(p, merged);
+      if (dirty.current) scheduleSave();
+      return;
+    }
     if (reset || p.finishedAt || first || (changed && !saving.current)) {
       let answers = p.answers;
       if (first && !p.finishedAt && !reset) {
@@ -42,6 +65,7 @@ export function useGame(trackPresence = true) {
       dirty.current = JSON.stringify(answers) !== JSON.stringify(p.answers);
       if (dirty.current) setTimeout(() => { void saveRef.current(); }, 100);
       if (p.finishedAt) { dirty.current = false; setStatus("완료 기록됨"); }
+      else if (reopened) { setStatus("저장 완료"); setError(""); }
       else if (reset) {
         dirty.current = false;
         setError("");
@@ -49,7 +73,7 @@ export function useGame(trackPresence = true) {
         try { localStorage.removeItem(`networking-bingo-draft-${p.id}`); } catch {}
       }
     }
-  }, []);
+  }, [cache, scheduleSave]);
   const refresh = useCallback(async () => {
     try {
       const requestedGuest = guest.current?.id;
@@ -61,6 +85,7 @@ export function useGame(trackPresence = true) {
       const reset = generation.current !== null && state.generation > generation.current;
       generation.current = state.generation;
       if (reset && retry.current) clearTimeout(retry.current);
+      if (reset && autosave.current) clearTimeout(autosave.current);
       offset.current = state.serverTime - Date.now();
       if (state.me && guest.current?.id === state.me.id && guest.current.version > state.me.version) state.me = guest.current;
       setData(state);
@@ -84,7 +109,8 @@ export function useGame(trackPresence = true) {
 
   const save = useCallback(async () => {
     const p = guest.current;
-    if (!p || p.finishedAt || !dirty.current || saving.current) return;
+    if (autosave.current) clearTimeout(autosave.current);
+    if (!p || p.finishedAt || !dirty.current || saving.current || composing.current) return;
     let answers: string[];
     try { answers = validateAnswers(draftRef.current, p.name); }
     catch (e) { setError((e as Error).message); setStatus("이름을 확인해 주세요"); return; }
@@ -100,16 +126,22 @@ export function useGame(trackPresence = true) {
       if (generation.current !== savedGeneration || guest.current?.id !== p.id) return;
       if (!response.ok) {
         if (response.status === 409 && result.me) {
-          saving.current = false;
-          dirty.current = false;
-          accept(result.me);
-          cache(result.me, result.me.answers);
+          const latest = result.me;
+          const merged = latest.finishedAt ? latest.answers : mergeDraft(p.answers, draftRef.current, latest.answers);
+          guest.current = latest;
+          draftRef.current = merged; setDraft(merged);
+          dirty.current = !latest.finishedAt && !sameAnswers(merged, latest.answers);
+          cache(latest, merged);
+          setData(old => old ? { ...old, me: latest } : old);
+          setStatus(latest.finishedAt ? "완료 기록됨" : dirty.current ? "저장 중…" : "저장 완료");
+          succeeded = true;
+          return;
         }
         throw new Error(result.error || "저장하지 못했어요.");
       }
       const latest: Guest = result.me;
       guest.current = latest;
-      dirty.current = JSON.stringify(draftRef.current.map(a => a.normalize("NFKC").trim().replace(/\s+/gu, " "))) !== JSON.stringify(answers);
+      dirty.current = !sameAnswers(draftRef.current, answers);
       if (!dirty.current || latest.finishedAt) {
         draftRef.current = latest.answers;
         setDraft(latest.answers);
@@ -129,9 +161,9 @@ export function useGame(trackPresence = true) {
       retry.current = setTimeout(() => { void saveRef.current(); }, 3000);
     } finally {
       saving.current = false;
-      if (succeeded && dirty.current) setTimeout(() => { void saveRef.current(); }, 30);
+      if (succeeded && dirty.current) scheduleSave(30);
     }
-  }, [accept, cache, refresh]);
+  }, [cache, refresh, scheduleSave]);
   saveRef.current = save;
 
   useEffect(() => {
@@ -147,7 +179,7 @@ export function useGame(trackPresence = true) {
     const visibility = () => { if (!document.hidden) online(); else void saveRef.current(); };
     window.addEventListener("online", online);
     document.addEventListener("visibilitychange", visibility);
-    return () => { alive.current = false; clearTimeout(timer); clearInterval(clock); if (retry.current) clearTimeout(retry.current);
+    return () => { alive.current = false; clearTimeout(timer); clearInterval(clock); if (retry.current) clearTimeout(retry.current); if (autosave.current) clearTimeout(autosave.current);
       window.removeEventListener("online", online); document.removeEventListener("visibilitychange", visibility); };
   }, [refresh]);
 
@@ -198,7 +230,8 @@ export function useGame(trackPresence = true) {
     draftRef.current = next; setDraft(next); dirty.current = true;
     setStatus("입력 중"); setError("");
     if (guest.current) cache(guest.current, next);
-  }, [cache]);
+    if (!composing.current) scheduleSave();
+  }, [cache, scheduleSave]);
 
-  return { data, draft, error, setError, connected, status, now, refresh, accept, save, updateDraft };
+  return { data, draft, error, setError, connected, status, now, refresh, accept, save, updateDraft, setComposing };
 }

@@ -24,10 +24,10 @@ Pages를 활성화하기 전에 워크플로가 실행됐다면, 활성화한 �
 
 1. 참가자 화면에서 가상의 이름을 등록합니다.
 2. **관리자 / Admin**을 누르면 새 탭에 관리자 화면이 열립니다. **게임 시작 / Start game**을 누릅니다. 접속자로 표시되려면 참가자 탭을 열어 두세요.
-3. 참가자 탭으로 돌아가 첫 두 행의 여섯 칸에 서로 다른 가상의 이름을 입력합니다. 칸 밖을 누르거나 Enter를 누르면 자동 저장됩니다.
+3. 참가자 탭으로 돌아가 첫 두 행의 여섯 칸에 서로 다른 가상의 이름을 입력합니다. 입력 후 잠시 기다리면 자동 저장됩니다. 칸 밖을 누르거나 Enter를 눌러도 저장됩니다.
 4. 가로·세로·대각선 중 2줄을 완성하면 완료 순위가 자동 기록되고 빙고판이 잠깁니다.
 5. 관리자 탭에서 진행 상황·순위·빙고판을 확인하거나 게임을 리셋할 수 있습니다. 리셋하면 참가자 등록도 삭제되므로 이름을 다시 등록해야 합니다.
-6. 화면 위의 **한국어 / English**로 언어를 바꾸면 안내·버튼·예시 질문이 함께 바뀝니다.
+6. 화면 위의 **한국어 / English**로 언어를 바꾸면 안내·버튼·예시 질문이 함께 바뀌며 입력 중인 내용은 유지됩니다.
 
 관리자 화면에서 참가 화면으로 돌아가려면 상단의 **참가 화면 / Participant view** 또는 **LOGO**를 누르세요. 데모에서는 가상의 이름을 사용해 주세요. 기록은 게임을 리셋하거나 해당 사이트의 브라우저 저장소를 지울 때까지 기기에 남습니다.
 
@@ -92,7 +92,7 @@ Wrangler가 반환하는 Worker URL로 접속합니다. `/admin`에서 참가자
 
 - 참가자마다 독립적으로 섞은 빙고판을 제공합니다. IP가 아닌 브라우저 세션으로 저장하므로 같은 와이파이에서도 각자 플레이할 수 있습니다.
 - 관리자가 시작하기 전에는 대기 화면을 보여 줍니다.
-- 칸 밖을 누르거나 Enter를 누르면 자동 저장하며 제출 버튼은 없습니다.
+- 입력 후 잠시 기다리면 자동 저장하며 제출 버튼은 없습니다. 한글 조합 중에는 저장을 기다립니다. 칸 밖을 누르거나 Enter를 눌러도 저장됩니다.
 - 본인 이름과 한 판 안에서 중복된 이름은 사용할 수 없습니다.
 - 가로·세로·대각선 중 2줄을 완성하면 완료를 기록하고 판을 잠급니다. 서버 버전은 DB 트랜잭션으로 중복 없는 완료 순서를 기록합니다.
 - 마지막 참가자 탭을 닫으면 접속자 목록에서 숨기고, 판과 원래 완료 순위는 보관합니다. 같은 브라우저로 돌아오면 기록이 복구됩니다.
@@ -151,7 +151,7 @@ node scripts/qa/presence.mjs
 - 관리자 시작 전에는 대기하고 시작하면 모든 판을 함께 열어 줘.
 - 각 질문에 맞는 사람을 만나 이름을 직접 입력하게 해 줘.
 - 자기 이름과 한 판 안에서 반복되는 이름은 막아 줘.
-- 제출 버튼 없이 칸 밖을 누르거나 Enter를 누르면 저장해 줘.
+- 제출 버튼 없이 입력 후 잠시 기다리면 자동 저장해 줘. 한글 조합 중에는 기다리고 칸 밖을 누르거나 Enter를 눌러도 저장해 줘.
 - 가로·세로·대각선 중 2줄을 완성하면 완료로 처리해 줘.
 - 서버가 완료를 자동 기록하고 중복 없는 완료 순위를 원자적으로 부여한 뒤 판을 잠가 줘.
 
@@ -209,11 +209,11 @@ If the Pages workflow ran before Pages was enabled, enable it and run the workfl
 
 - Register with a fictional name.
 - Click **Admin / 관리자** to open the dashboard in another tab, then press **Start game / 게임 시작**. Keep the participant tab open so it stays online.
-- Return to your participant tab and enter six different fictional names in the first two rows. Entries save when you leave a field or press Enter.
+- Return to your participant tab and enter six different fictional names in the first two rows. Entries save after a short pause, or when you leave a field or press Enter.
 - Two completed rows, columns, or diagonals record a finish automatically and lock the board.
 - Open Admin to inspect progress and rankings, or reset the game. Reset deletes registrations and requires a new name registration.
 - You can also keep participant and admin views open in separate tabs of the same browser.
-- Change **한국어 / English** at the top to test both languages. The interface and example bingo questions change together.
+- Change **한국어 / English** at the top to test both languages. The interface and example bingo questions change together without clearing your entries.
 
 Use fictional names in the public demo. Browser demo entries are stored locally until you reset the game or clear the site’s browser storage.
 
@@ -278,7 +278,7 @@ The nine prompts are generic examples. Adapt them to your audience, event theme,
 
 - Each registered participant gets an independently shuffled board, saved by browser session rather than IP address. People sharing Wi-Fi can play separately.
 - Guests wait until the admin starts the event.
-- Names save automatically on blur or Enter; there is no submit button.
+- Names save automatically after a short typing pause, on blur, or on Enter; there is no submit button. Saving waits until Korean text composition finishes.
 - Your own name and duplicate names within your board are rejected.
 - Completing two rows, columns, or diagonals records a finish and locks the board. The backend stores unique finish order in a database transaction.
 - Closing the last participant tab hides that person from active lists while preserving their board and original finish rank. Returning in the same browser restores their record.
@@ -337,7 +337,7 @@ Registration and gameplay:
 - Show a waiting screen until the admin starts; unlock all boards together.
 - Let participants enter the name of someone they met in each matching cell.
 - Reject their own name and repeated names within a board.
-- Save on blur or Enter without a submit button.
+- Save after a short typing pause, on blur, or on Enter without a submit button. Wait until text composition finishes.
 - Two completed rows, columns, or diagonals count as a win.
 - Record completion automatically on the server, assign unique finish ranks atomically, and lock completed boards.
 

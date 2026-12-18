@@ -12,6 +12,8 @@ export function t(text: string, values: Record<string, string | number> = {}): s
   return result;
 }
 export const en: Record<string, string> = {
+  "입력하면 자동 저장 · 한 사람당 한 칸": "Entries save automatically · One cell per person",
+  "입력 후 잠시 기다리면 자동 저장! 칸 밖을 누르거나 Enter를 눌러도 저장돼요.": "Pause after typing to save automatically. Tapping outside or pressing Enter also saves.",
   "언어 선택": "Language",
   "{name}님, 반가워요": "Welcome, {name}!",
   "{name}님이 가장 먼저 완성했어요!": "{name} finished first!",
