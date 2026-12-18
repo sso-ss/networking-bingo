@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+const base=process.argv[2]||'http://127.0.0.1:5173';
+if(!['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw new Error('Reset QA only runs against the local test database.');
+async function call(path,{method='GET',body,cookie=''}={}) {
+ const r=await fetch(base+path,{method,headers:{Origin:new URL(base).origin,'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body),redirect:'manual'});
+ const raw=await r.text();let data;try{data=JSON.parse(raw)}catch{data=raw}
+ return {status:r.status,data,cookie:r.headers.get('set-cookie')?.split(';')[0]};
+}
+const admin='';
+const name='리셋검증-'+Date.now().toString(36);
+const register=(name,cookie='')=>call('/api/register',{method:'POST',cookie,body:{name}});
+const presence=(cookie,action='ping')=>call('/api/presence',{method:'POST',cookie,body:{clientId:crypto.randomUUID(),sequence:1,action}});
+const registered=await register(name);assert.equal(registered.status,201);
+const guest=registered.cookie;
+assert.equal((await presence(guest)).status,200);
+const offline=await register(name+'-오프라인');assert.equal(offline.status,201);
+const before=(await call('/api/state',{cookie:guest})).data;
+const resetBody={action:'reset',confirmed:true,generation:before.generation};
+assert.equal((await call('/api/admin',{method:'POST',cookie:admin,body:{...resetBody,confirmed:false}})).status,400);
+const reset=await call('/api/admin',{method:'POST',cookie:admin,body:resetBody});assert.equal(reset.status,200,JSON.stringify(reset.data));
+const after=(await call('/api/state',{cookie:guest})).data;
+assert.equal(after.generation,before.generation+1);assert.equal(after.startedAt,null);assert.equal(after.total,0);assert.equal(after.finished,0);
+assert.deepEqual(after.rankings,[]);assert.equal(after.me,null);
+assert.equal((await call('/api/state',{cookie:offline.cookie})).data.me,null);
+assert.deepEqual((await call('/api/admin',{cookie:admin})).data.participants,[]);
+assert.equal((await call('/api/admin',{method:'POST',cookie:admin,body:resetBody})).status,409);
+const patch=(cookie,version=0)=>call('/api/card',{method:'PATCH',cookie,body:{version,answers:['A','B','C','D','E','F','','','']}});
+assert.equal((await patch(guest,before.me.version)).status,401);
+assert.equal((await presence(guest)).status,401);
+assert.equal((await call('/api/admin',{method:'POST',cookie:admin,body:{action:'start',generation:before.generation}})).status,409);
+assert.equal((await call('/api/register',{method:'POST',body:{name:'늦은등록',generation:before.generation}})).status,409);
+const rejoined=await register(name,guest);assert.equal(rejoined.status,201);assert.notEqual(rejoined.data.me.id,before.me.id);assert.notEqual(rejoined.cookie,guest);
+assert.deepEqual(rejoined.data.me.answers,Array(9).fill(''));assert.equal(rejoined.data.me.version,0);assert.equal(rejoined.data.me.finishedAt,null);
+assert.equal(new Set(rejoined.data.me.card).size,9);
+assert.equal((await register(name+'-오프라인',offline.cookie)).status,201);
+assert.equal((await patch(rejoined.cookie)).status,403);
+assert.equal((await presence(rejoined.cookie)).status,200);
+assert.equal((await call('/api/admin',{method:'POST',cookie:admin,body:{action:'start',generation:after.generation}})).status,200);
+assert.equal((await patch(guest,before.me.version)).status,401);
+const complete=await patch(rejoined.cookie);assert.equal(complete.status,200,JSON.stringify(complete.data));
+const won=(await call('/api/state',{cookie:rejoined.cookie})).data;assert.equal(won.rankings.find(p=>p.id===rejoined.data.me.id).place,1);
+const races=await Promise.all([0,1].map(()=>call('/api/admin',{method:'POST',cookie:admin,body:{action:'reset',confirmed:true,generation:after.generation}})));
+assert.deepEqual(races.map(r=>r.status).sort(),[200,409]);
+const final=(await call('/api/state',{cookie:rejoined.cookie})).data;assert.equal(final.generation,after.generation+1);assert.equal(final.finished,0);assert.equal(final.startedAt,null);assert.equal(final.me,null);assert.equal(final.total,0);
+const report={passed:true,checks:['open admin reset','explicit confirmation required','online and offline registrations deleted','answers, boards, times and ranks deleted','old sessions cannot save or reconnect','same names can register with new identity and blank shuffled board','admin start still required','old reset, start and registration rejected','new round begins at rank 1','simultaneous resets execute once']};
+await writeFile('outputs/reset-report.json',JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report,null,2));

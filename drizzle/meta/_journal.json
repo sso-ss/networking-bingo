@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797570637918,
+      "tag": "0000_narrow_phil_sheldon",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797571489084,
+      "tag": "0001_colorful_hulk",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797576373497,
+      "tag": "0002_eminent_manta",
+      "breakpoints": true
+    }
+  ]
+}

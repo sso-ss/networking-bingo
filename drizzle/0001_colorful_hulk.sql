@@ -1,0 +1,1 @@
+ALTER TABLE `events` ADD `generation` integer DEFAULT 0 NOT NULL;

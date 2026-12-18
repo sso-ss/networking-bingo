@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+const base=process.argv[2]||'http://127.0.0.1:5173';
+if(!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw new Error('Presence QA only runs locally.');
+async function call(path,{method='GET',body,cookie='',origin=new URL(base).origin}={}){
+ const r=await fetch(base+path,{method,headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body),redirect:'manual'});
+ const raw=await r.text();let data;try{data=JSON.parse(raw)}catch{data=raw}
+ return {status:r.status,data,cookie:r.headers.get('set-cookie')?.split(';')[0]};
+}
+const admin='';
+const create=async label=>{const r=await call('/api/register',{method:'POST',body:{name:`접속-${label}-${Date.now().toString(36)}`}});assert.equal(r.status,201);return {cookie:r.cookie,id:r.data.me.id,me:r.data.me,clientId:crypto.randomUUID()}};
+const pulse=(p,action,sequence,clientId=p.clientId)=>call('/api/presence',{method:'POST',cookie:p.cookie,body:{clientId,sequence,action}});
+const state=async p=>(await call('/api/state',{cookie:p?.cookie})).data;
+const listed=(s,p)=>s.rankings.some(r=>r.id===p.id);
+const a=await create('A'),b=await create('B');
+assert.equal(listed(await state(),a),false,'Registration alone must not count as a live tab.');
+assert.equal((await call('/api/presence',{method:'POST',body:{clientId:a.clientId,sequence:1,action:'ping'}})).status,401);
+assert.equal((await call('/api/presence',{method:'POST',cookie:a.cookie,origin:'https://example.org',body:{clientId:a.clientId,sequence:1,action:'ping'}})).status,403);
+assert.equal((await pulse(a,'ping',1)).status,200);assert.equal((await pulse(b,'ping',1)).status,200);
+assert.ok(listed(await state(),a));assert.ok(listed(await state(),b));
+await call('/api/admin',{method:'POST',cookie:admin});
+const answers=['이름가','이름나','이름다','이름라','이름마','이름바','','',''];
+for(const p of[a,b])assert.equal((await call('/api/card',{method:'PATCH',cookie:p.cookie,body:{version:p.me.version,answers}})).status,200);
+const before=await state(a);const oldPlace=before.rankings.find(p=>p.id===a.id).place;const bPlace=before.rankings.find(p=>p.id===b.id).place;
+const secondTab=crypto.randomUUID();await pulse(a,'ping',1,secondTab);
+await pulse(a,'leave',2);assert.ok(listed(await state(),a),'Another open tab must keep the participant online.');
+await pulse(a,'leave',2,secondTab);
+const hidden=await state();assert.equal(listed(hidden,a),false);assert.ok(listed(hidden,b));assert.equal(hidden.rankings.find(p=>p.id===b.id).place,bPlace,'Hiding a finisher must not rewrite finish order.');
+assert.equal((await call('/api/admin',{cookie:admin})).data.participants.some(p=>p.id===a.id),false);
+await pulse(a,'ping',1);await pulse(a,'ping',2);assert.equal(listed(await state(),a),false,'Delayed pings must not resurrect a closed tab.');
+const retained=await state(a);assert.deepEqual(retained.me,before.me,'Closing the page must retain the saved card and completion record.');
+await pulse(a,'ping',3);const returned=await state(a);assert.ok(listed(returned,a));assert.equal(returned.rankings.find(p=>p.id===a.id).place,oldPlace);assert.deepEqual(returned.me,before.me);
+const group=await Promise.all(Array.from({length:35},(_,i)=>create(`부하${i}`)));
+const t=performance.now();await Promise.all(group.map(p=>pulse(p,'ping',1)));const burstMs=Math.round(performance.now()-t);
+const concurrent=await state();for(const p of group)assert.ok(listed(concurrent,p));
+await Promise.all(group.map(p=>pulse(p,'leave',2)));const gone=await state();for(const p of group)assert.equal(listed(gone,p),false);
+const expires=await create('만료');await pulse(expires,'ping',1);assert.ok(listed(await state(),expires));
+console.log('All immediate checks passed. Checking the 30-second fallback for a lost close signal.');
+await new Promise(r=>setTimeout(r,31_000));
+assert.equal(listed(await state(),expires),false,'A disconnected tab must expire even when no close beacon arrives.');
+assert.ok((await state(expires)).me,'Expiry must preserve identity.');
+const report={passed:true,concurrentPings:35,burstMs,checks:['anonymous and cross-origin updates blocked','only open guest pages appear','multiple tabs count once','last tab close hides the participant','hidden participants absent from admin cards','late pings cannot restore a closed tab','return restores identical identity, board and completion order','35 simultaneous joins and leaves','lost close signal expires after 30 seconds']};
+await writeFile('outputs/presence-report.json',JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report,null,2));
